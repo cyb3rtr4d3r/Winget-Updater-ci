@@ -36,7 +36,6 @@ public sealed partial class SignedGitHubUpdateSource : IUpdateSource
     private readonly string _repositoryBaseUrl;
     private readonly IReadOnlyList<string> _trustedPublicKeys;
     private readonly HttpClient _httpClient;
-    private readonly TimeSpan _timeout;
 
     [GeneratedRegex(@"\A[0-9a-fA-F]{64}\z", RegexOptions.Compiled)]
     private static partial Regex Hex64Regex();
@@ -53,8 +52,7 @@ public sealed partial class SignedGitHubUpdateSource : IUpdateSource
         _httpClient = httpMessageHandler is not null
             ? new HttpClient(httpMessageHandler, disposeHandler: false)
             : new HttpClient();
-        _timeout = timeout ?? DefaultTimeout;
-        _httpClient.Timeout = _timeout;
+        _httpClient.Timeout = timeout ?? DefaultTimeout;
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("WingetUpdater/1.0");
     }
 
@@ -126,8 +124,6 @@ public sealed partial class SignedGitHubUpdateSource : IUpdateSource
         ValidateAsset(releaseEntry);
         string url = BuildPackageDownloadUrl(releaseEntry);
 
-        // HttpClient.Timeout covers only the headers here; a stalled body is cancelled after _timeout without data.
-        using var stall = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
         using var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancelToken);
         response.EnsureSuccessStatusCode();
 
@@ -144,17 +140,15 @@ public sealed partial class SignedGitHubUpdateSource : IUpdateSource
             Directory.CreateDirectory(dir);
         }
 
-        stall.CancelAfter(_timeout);
-        await using var input = await response.Content.ReadAsStreamAsync(stall.Token);
+        await using var input = await response.Content.ReadAsStreamAsync(cancelToken);
         await using var output = new FileStream(localFile, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
 
         byte[] buffer = new byte[81920];
         long totalRead = 0;
         int lastReported = -1;
         int read;
-        while ((read = await input.ReadAsync(buffer, stall.Token)) > 0)
+        while ((read = await input.ReadAsync(buffer, cancelToken)) > 0)
         {
-            stall.CancelAfter(_timeout);
             await output.WriteAsync(buffer.AsMemory(0, read), cancelToken);
             totalRead += read;
             if (totalBytes is > 0)
@@ -249,8 +243,7 @@ public sealed partial class SignedGitHubUpdateSource : IUpdateSource
     {
         EnsureHttpsUrl(url);
 
-        using var limit = new CancellationTokenSource(_timeout);
-        using var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+        using var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
         if (!requireFound && response.StatusCode == HttpStatusCode.NotFound)
         {
             return null;
@@ -269,11 +262,11 @@ public sealed partial class SignedGitHubUpdateSource : IUpdateSource
             throw new InvalidReleaseFeedException($"Stažený soubor překračuje povolený limit {maxBytes} bajtů.");
         }
 
-        await using var stream = await response.Content.ReadAsStreamAsync(limit.Token);
+        await using var stream = await response.Content.ReadAsStreamAsync();
         using var ms = new MemoryStream();
         byte[] buffer = new byte[8192];
         int read;
-        while ((read = await stream.ReadAsync(buffer, limit.Token)) > 0)
+        while ((read = await stream.ReadAsync(buffer)) > 0)
         {
             if (ms.Length + read > maxBytes)
             {

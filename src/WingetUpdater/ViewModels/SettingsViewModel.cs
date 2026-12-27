@@ -333,14 +333,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     public PortableImportResult ImportPortableData(string sourceDirectory, bool overwriteExisting)
     {
         var result = PortableDataImporter.Import(sourceDirectory, _targetDataDirectoryProvider(), overwriteExisting);
-        PortableImportMessage = result.SettingsCopied
-            ? $"{result.Message} Restartujte aplikaci, do té doby se další změny nastavení neukládají."
-            : result.Message;
-        if (result.SettingsCopied)
-        {
-            _settingsStore.SuspendSaving();
-        }
-
+        PortableImportMessage = result.Message;
         if (result.Status == PortableImportStatus.Succeeded)
         {
             _onDataImported?.Invoke();
