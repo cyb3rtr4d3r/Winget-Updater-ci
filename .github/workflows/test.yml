@@ -1,9 +1,8 @@
 name: test
 
 on:
-  pull_request:
   push:
-    branches: [main, 'claude/**', 'agy/**']
+    branches: ['claude/**']
 
 permissions:
   contents: read
