@@ -1,0 +1,49 @@
+name: keygen
+on:
+  push:
+    branches: ['claude/ci-keygen*']
+permissions:
+  contents: read
+jobs:
+  release:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [fixed]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: {dotnet-version: 10.0.x}
+      - shell: pwsh
+        run: ./.github/scripts/release-dry.ps1 ${{ matrix.variant }}
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: {dotnet-version: 10.0.x}
+      - shell: pwsh
+        run: |
+          dotnet test tests/WingetUpdater.Tests/WingetUpdater.Tests.csproj -c Release | Tee-Object log.txt
+          $rc = $LASTEXITCODE
+          Write-Host "::notice::tests rc=$rc $(Get-Content log.txt | Select-Object -Last 2)"
+          $k = dotnet run --project tools/ReleaseSigner -- check-keys | Out-String
+          Write-Host "::notice::check-keys rc=$LASTEXITCODE $k"
+          exit $rc
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: {dotnet-version: 10.0.x}
+      - shell: pwsh
+        run: ./.github/scripts/install-e2e.ps1
