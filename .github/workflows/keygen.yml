@@ -1,0 +1,62 @@
+name: keygen
+on:
+  push:
+    branches: ['claude/ci-keygen*']
+permissions:
+  contents: read
+jobs:
+  release:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [fixed]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: {dotnet-version: 10.0.x}
+      - shell: pwsh
+        run: ./.github/scripts/release-dry.ps1 ${{ matrix.variant }}
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: {dotnet-version: 10.0.x}
+      - shell: pwsh
+        run: |
+          # The runner's own settings, log and registry must not influence the tests
+          $d = Join-Path $env:LOCALAPPDATA 'Winget-Updater'
+          New-Item -ItemType Directory -Force $d | Out-Null
+          Set-Content "$d/settings-wpf.json" '{"useSilent":false,"themePreference":"Light","sortColumn":"Status","sortDescending":true,"securityAgentConfig":"C:\\Demo\\gui.json"}'
+          Set-Content "$d/audit-log.jsonl" '{"action":"upgrade","packageId":"Seed.App","status":"failed"}'
+          Set-Content "$d/winget-check.json" '{"schema":1,"checkedAt":"2026-01-01T00:00:00Z","packages":[]}'
+          New-Item HKLM:\SOFTWARE\Winget-Updater -Force | New-ItemProperty -Name SecurityAgentConfig -Value 'C:\Demo\gui.json' | Out-Null
+          Set-Content "$d/findings-state.json" '{"schema":1,"acknowledgements":[]}'
+          $seed = Get-ChildItem $d | Get-FileHash | Out-String
+          dotnet test tests/WingetUpdater.Tests/WingetUpdater.Tests.csproj -c Release | Tee-Object log.txt
+          $rc = $LASTEXITCODE
+          Write-Host "::notice::tests rc=$rc $(Get-Content log.txt | Select-Object -Last 2)"
+          $same = $seed -eq (Get-ChildItem $d | Get-FileHash | Out-String)
+          Write-Host "::notice::user data untouched: $same"
+          if (-not $same) { $rc = 1 }
+          Select-String -Path log.txt -Pattern '\[FAIL\]|error ' | Select-Object -First 8 | ForEach-Object { Write-Host "::error::$($_.Line.Trim())" }
+          $k = dotnet run --project tools/ReleaseSigner -- check-keys | Out-String
+          Write-Host "::notice::check-keys rc=$LASTEXITCODE $k"
+          exit $rc
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: {dotnet-version: 10.0.x}
+      - shell: pwsh
+        run: ./.github/scripts/install-e2e.ps1
