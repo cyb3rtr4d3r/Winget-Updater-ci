@@ -4,10 +4,6 @@ $src = "$env:RUNNER_TEMP/src"
 git clone -q . $src
 Push-Location $src
 git checkout -q -B main
-$keys = 1..2 | % { '"' + [Convert]::ToBase64String([Security.Cryptography.ECDsa]::Create([Security.Cryptography.ECCurve+NamedCurves]::nistP256).ExportSubjectPublicKeyInfo()) + '"' }
-$f = "$src/src/WingetUpdater/Services/ReleaseSignatureVerifier.cs"
-[IO.File]::WriteAllText($f, [IO.File]::ReadAllText($f).Replace('TrustedPublicKeys { get; } = [];', "TrustedPublicKeys { get; } = [$($keys -join ', ')];"))
-git -c user.name=t -c user.email=t@example.com commit -qam keys
 $sha = git rev-parse HEAD
 Pop-Location
 $script = "$env:RUNNER_TEMP/release.ps1"
