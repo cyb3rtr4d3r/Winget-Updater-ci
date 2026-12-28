@@ -46,7 +46,7 @@ jobs:
           $same = $seed -eq (Get-ChildItem $d | Get-FileHash | Out-String)
           Write-Host "::notice::user data untouched: $same"
           if (-not $same) { $rc = 1 }
-          Select-String -Path log.txt -Pattern '\[FAIL\]|error ' | Select-Object -First 8 | ForEach-Object { Write-Host "::error::$($_.Line.Trim())" }
+          Select-String -Path log.txt -Pattern '\[FAIL\]|error ' -Context 0,6 | Select-Object -First 5 | ForEach-Object { Write-Host "::error::$($_.Line.Trim()) $($_.Context.PostContext -join ' | ')" }
           $k = dotnet run --project tools/ReleaseSigner -- check-keys | Out-String
           Write-Host "::notice::check-keys rc=$LASTEXITCODE $k"
           exit $rc
